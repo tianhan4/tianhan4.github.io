@@ -5,6 +5,14 @@
 .layout{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}.layout>section{min-width:0}
 .prompt,.work,.node.left{text-align:left}.step{cursor:pointer;text-align:left}.step:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #75efd8;outline-offset:2px}
 .inspector,.pass-tabs{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0 15px}
+.token-picker{flex:1 1 100%;min-width:0;container-type:inline-size}
+.token-picker-label{display:block;margin:0 0 6px;color:#bed0e2;font-size:14px}
+.token-choices{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.token-choices button{display:grid;justify-items:center;gap:1px;padding:5px 3px;line-height:1.25}
+.token-choices .time-index{font-size:13px;color:#afc3d8}.token-choices .token-value{font-size:16px;font-weight:600}
+.token-choices button[aria-pressed="true"]{border-color:#65e3cb;background:#163e45;color:#83f1da}
+.token-choices button[aria-pressed="true"] .time-index{color:#b8efe5}
+@container (max-width:390px){.token-choices{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .inspector label{font-size:14px;color:#bed0e2}select{color:#edf4ff;background:#15273a;border:1px solid #425971;border-radius:7px;padding:6px 7px;font:inherit}
 .work{background:#182a3f;border:1px solid #344b63;border-radius:9px;margin:10px 0;padding:12px 15px}.work.current{border-color:#4d9d97}
 .work h3,.small-title{font-size:16px;margin:0 0 7px}.work p,.work .sub{margin:.3em 0}.work .calc{font-variant-numeric:tabular-nums;color:#f0f5ff;font-size:19px;line-height:1.6;overflow-wrap:anywhere}
@@ -23,7 +31,7 @@ summary{cursor:pointer;color:#a9d9e3;margin:10px 0}.calc .pos,.calc .neg{font-we
 <div class="layout"><section>
 <div class="panel"><div class="title"><h2>01 / 自回归 Rollout</h2><span class="tag" id="policy"></span></div><div class="node prompt">Prompt：计算 17 + 8 = ?</div><div id="lanes"></div><p class="legend sub">每个回答都从同一道题开始。每一步在已有前缀下采样下一个 token。</p></div>
 <div class="panel" id="creditPanel"><div class="title"><h2>02 / 信用分配</h2><span class="tag" id="creditTag"></span></div>
-<div id="inspector" class="inspector" hidden><label>查看轨迹 <select id="inspectTrajectory"></select></label><label>查看动作 <select id="inspectToken"></select></label></div>
+<div id="inspector" class="inspector" hidden><label>查看轨迹 <select id="inspectTrajectory"></select></label><div class="token-picker"><span class="token-picker-label" id="inspectTokenLabel">查看动作</span><div class="token-choices" role="group" aria-labelledby="inspectTokenLabel" id="inspectToken"></div></div></div>
 <div id="credit"></div></div>
 <div class="panel"><div class="title"><h2>03 / 训练批次组装</h2><span class="tag" id="batchTag"></span></div><div id="batch" class="scroll"></div></div></section><section>
 <div class="panel"><div class="title"><h2>04 / 优化目标</h2><span class="tag" id="algoTag"></span></div><div id="formula"></div></div>
@@ -294,14 +302,19 @@ function calculations(traj) {
   });
   return '<details id="allCalcs"'+(detailsOpen?' open':'')+'><summary>查看本条轨迹全部 '+traj.rows.length+' 步的计算</summary><div class="scroll"><table class="batch-table"><thead><tr><th>t</th><th>动作</th><th>一步 TD 误差 δₜ</th>'+(gae?'<th>倒序 GAE 优势 Âₜ</th>':'')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table></div></details>';
 }
+function tokenButtons(trajectory) {
+  return trajectory.rows.map((row, i) =>
+    '<button type="button" data-token-index="'+i+'" aria-pressed="'+(i === selectedToken)+'">'+
+    '<span class="time-index">t='+(i+1)+'</span> <span class="token-value">'+row.token+'</span></button>'
+  ).join('');
+}
 function renderCredit(t, stage) {
   byId('creditTag').textContent = {reinforce:'Monte Carlo Return',ac:'一步 TD',ppo:'Critic · GAE',grpo:'组内相对优势'}[algorithm];
   byId('inspector').hidden = stage === 0;
   if (stage === 0) { byId('credit').innerHTML = '<p class="muted">生成 EOS 后，由验证器给每条回答打分。</p>'; return; }
   const traj = batch[selectedTrajectory], j = selectedToken, row = traj.rows[j];
   byId('inspectTrajectory').value = String(selectedTrajectory);
-  byId('inspectToken').innerHTML = traj.rows.map((r,i)=>'<option value="'+i+'">t='+(i+1)+' · '+r.token+'</option>').join('');
-  byId('inspectToken').value = String(j);
+  byId('inspectToken').innerHTML = tokenButtons(traj);
   let html = '';
   if (algorithm === 'ppo' || algorithm === 'ac') {
     const gae = algorithm === 'ppo';
@@ -362,7 +375,8 @@ function renderUpdate(t,stage,step) {
   const max = t.end-t.update, tr=batch[selectedTrajectory],row=tr.rows[selectedToken];
   let html='<div class="pass-tabs" aria-label="参数更新步数">'+Array.from({length:max+1},(_,k)=>'<button data-update="'+k+'" class="'+(step===k?'active':'')+'">'+(k===0?'更新前':'更新 '+k+' 次')+'</button>').join('')+'</div>';
   if (isClipped()) {
-    html+='<div class="inspector"><label>查看轨迹 <select id="updateTrajectory">'+batch.map((_,i)=>'<option value="'+i+'"'+(i===selectedTrajectory?' selected':'')+'>'+trajectoryName(i)+'</option>').join('')+'</select></label><label>查看动作 <select id="updateToken">'+tr.rows.map((r,j)=>'<option value="'+j+'"'+(j===selectedToken?' selected':'')+'>t='+(j+1)+' · '+r.token+'</option>').join('')+'</select></label></div>';
+    html+='<div class="inspector"><label>查看轨迹 <select id="updateTrajectory">'+batch.map((_,i)=>'<option value="'+i+'"'+(i===selectedTrajectory?' selected':'')+'>'+trajectoryName(i)+'</option>').join('')+'</select></label>'+
+      '<div class="token-picker"><span class="token-picker-label" id="updateTokenLabel">查看动作</span><div class="token-choices" role="group" aria-labelledby="updateTokenLabel" id="updateToken">'+tokenButtons(tr)+'</div></div></div>';
     html+=ratioDetail(tr,row,step);
   }
   else html+='<div class="work"><h3>'+trajectoryName(selectedTrajectory)+' · t='+(selectedToken+1)+' · '+row.token+'</h3><p>Actor 信号 '+(algorithm==='ac'?'δₜ':'Gₜ')+' = '+signed(weight(tr,row))+'。</p><p>所选 token 的概率：采样时 '+row.oldP.toFixed(4)+'，当前 '+LabModel.probability(policyAt(step),row.prefix,row.token).toFixed(4)+'。</p></div>';
@@ -391,7 +405,15 @@ function render() {
 }
 byId('inspectTrajectory').innerHTML=batch.map((_,i)=>'<option value="'+i+'">'+trajectoryName(i)+'</option>').join('');
 byId('inspectTrajectory').onchange=e=>selectExample(Number(e.target.value),selectedToken);
-byId('inspectToken').onchange=e=>selectExample(selectedTrajectory,Number(e.target.value));
+function pickToken(event) {
+  const button = event.target.closest('button[data-token-index]');
+  if (!button) return;
+  const groupId = button.closest('.token-choices').id;
+  const i = Number(button.dataset.tokenIndex);
+  selectExample(selectedTrajectory, i);
+  byId(groupId).querySelector('[data-token-index="'+i+'"]').focus({preventScroll:true});
+}
+byId('inspectToken').onclick=pickToken;
 byId('tabs').onclick=e=>{const b=e.target.closest('[data-algo]');if(b)switchAlgorithm(b.dataset.algo);};
 byId('steps').onclick=e=>{
   const b=e.target.closest('[data-stage]');if(!b)return;
@@ -400,10 +422,9 @@ byId('steps').onclick=e=>{
 };
 byId('credit').onclick=e=>{const b=e.target.closest('[data-pass]');if(b)inspectPass(b.dataset.pass);};
 byId('batch').onclick=e=>{const b=e.target.closest('[data-example]');if(b)selectExample(...b.dataset.example.split(',').map(Number));};
-byId('update').onclick=e=>{const b=e.target.closest('[data-update]');if(b){stop();go(timeline().update+Number(b.dataset.update));}};
+byId('update').onclick=e=>{const b=e.target.closest('[data-update]');if(b){stop();go(timeline().update+Number(b.dataset.update));}else pickToken(e);};
 byId('update').onchange=e=>{
   if (e.target.id==='updateTrajectory') selectExample(Number(e.target.value),selectedToken);
-  if (e.target.id==='updateToken') selectExample(selectedTrajectory,Number(e.target.value));
 };
 byId('next').onclick=()=>{stop();advance();};
 byId('play').onclick=play;
