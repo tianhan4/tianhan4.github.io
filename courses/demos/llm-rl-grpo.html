@@ -55,27 +55,74 @@ const LabModel = (() => {
   ];
   const key = prefix => JSON.stringify(prefix);
   const tree = new Map();
-  const leafReward = new Map();
+  const exampleValues = new Map();
   for (const example of examples) {
-    let prefix = [];
-    for (const [t, token] of example.tokens.entries()) {
-      const id = key(prefix);
-      const node = tree.get(id) || { actions: [], value: example.values[t] };
-      if (node.value !== example.values[t]) throw Error('同一前缀的价值必须相同');
-      if (!node.actions.includes(token)) node.actions.push(token);
-      tree.set(id, node);
-      prefix = [...prefix, token];
-    }
-    leafReward.set(key(prefix), example.reward);
+    example.tokens.forEach((token, t) => {
+      const id = key(example.tokens.slice(0, t));
+      if (exampleValues.has(id) && exampleValues.get(id) !== example.values[t]) {
+        throw Error('同一前缀的价值必须相同');
+      }
+      exampleValues.set(id, example.values[t]);
+    });
   }
-  // The policy stores a logit for each possible next token at a branching prefix.
-  const initialProbabilities = {
-    [key([])]: [.60, .40],
-    [key(['先', '17+3', '=20'])]: [.55, .45],
-    [key(['直接', '17+8'])]: [.45, .55]
-  };
+
+  // The grammar defines every branch the policy can sample. Probabilities below
+  // are initial logit priors only; each branching prefix is subsequently trainable.
+  const pair = (first, second, p) => [[first, p], [second, 1 - p]];
+  function options(prefix) {
+    const [mode, expression, result, operation, answer] = prefix;
+    if (prefix.length === 0) return pair('先', '直接', .60);
+    if (prefix.length === 1) return mode === '先'
+      ? pair('17+3', '17+2', .70) : pair('17+8', '8+17', .75);
+    if (prefix.length === 2) {
+      if (mode === '直接') return pair('=25', '=26', .45);
+      return expression === '17+3' ? pair('=20', '=19', .70) : pair('=19', '=20', .68);
+    }
+    if (prefix.length === 3) {
+      if (mode === '直接') return result === '=25'
+        ? pair('正确', '检查', .68) : pair('检查', '复核', .70);
+      return expression === '17+3' ? pair('+5', '+4', .55) : pair('+6', '+5', .58);
+    }
+    if (prefix.length === 4) {
+      if (mode === '直接') {
+        const first = result.slice(1), other = first === '25' ? '26' : '25';
+        return pair(first, other, operation === '正确' ? .78 : .62);
+      }
+      const sum = Number(result.slice(1)) + Number(operation);
+      return pair('='+sum, '='+ (sum === 25 ? 24 : sum + 1), .70);
+    }
+    if (prefix.length === 5) {
+      const n = Number(answer.replace('=', ''));
+      return [['EOS', .68], ['确认'+n, .17], ['改为'+(n === 25 ? 24 : 25), .15]];
+    }
+    return [['EOS', 1]];  // After one optional verification token the response ends.
+  }
+
+  function finalReward(tokens) {
+    const lastAnswer = tokens[tokens.length - 2];
+    const match = /^(?:=|确认|改为)?([0-9]+)$/.exec(lastAnswer);
+    if (tokens.at(-1) !== 'EOS' || !match) throw Error('终止轨迹缺少最终数值答案');
+    return Number(match[1]) === 25 ? 1 : 0;
+  }
+  function buildTree(prefix) {
+    if (prefix.at(-1) === 'EOS') return finalReward(prefix);
+    const choices = options(prefix);
+    const id = key(prefix);
+    const expected = choices.reduce((sum, [token, p]) => sum + p * buildTree([...prefix, token]), 0);
+    // Retain the four lecture examples' Critic estimates. For a new prefix we
+    // precompute a consistent teaching estimate from the initial policy tree.
+    tree.set(id, {
+      actions: choices.map(([token]) => token),
+      logits: choices.map(([, p]) => Math.log(p)),
+      value: exampleValues.get(id) ?? expected
+    });
+    return expected;
+  }
+  buildTree([]);
   function initialPolicy() {
-    return Object.fromEntries(Object.entries(initialProbabilities).map(([id, probs]) => [id, probs.map(Math.log)]));
+    return Object.fromEntries(Array.from(tree, ([id, node]) => [id, node.logits])
+      .filter(([, logits]) => logits.length > 1)
+      .map(([id, logits]) => [id, [...logits]]));
   }
   function distribution(policy, prefix) {
     const id = key(prefix);
@@ -92,7 +139,7 @@ const LabModel = (() => {
     return distribution(policy, prefix).find(action => action.token === token)?.probability || 0;
   }
   function makeBatch(oldPolicy, completions) {
-    const rewards = completions.map(tokens => leafReward.get(key(tokens)));
+    const rewards = completions.map(finalReward);
     const mean = rewards.reduce((sum, value) => sum + value, 0) / rewards.length;
     const sd = Math.sqrt(rewards.reduce((sum, value) => sum + (value - mean) ** 2, 0) / rewards.length);
     return Object.freeze(completions.map((completion, i) => {
@@ -123,13 +170,13 @@ const LabModel = (() => {
     }));
   }
   function initialBatch(oldPolicy) {
-    // A deliberately balanced first batch: one path per possible response.
+    // Four deliberately selected classroom examples, with two correct answers.
     return makeBatch(oldPolicy, examples.map(example => example.tokens));
   }
   function sampleBatch(oldPolicy, rng = Math.random) {
     const completions = Array.from({ length: groupSize }, () => {
       const prefix = [];
-      while (!leafReward.has(key(prefix))) {
+      while (prefix.at(-1) !== 'EOS') {
         const choices = distribution(oldPolicy, prefix);
         let token = choices[0].token;
         if (choices.length > 1) {
@@ -157,10 +204,16 @@ const LabModel = (() => {
   }
   function updatedPolicy(oldPolicy, currentPolicy, batch, algo) {
     // row.oldP is the snapshot of oldPolicy made when collecting this batch.
-    // A full-batch gradient ascent step using the mean of per-response token means.
+    // REINFORCE averages trajectory sums; a fixed 1/6 step-size factor keeps its
+    // learning rate comparable with the original six-token classroom batch.
+    // PPO/AC average all valid tokens. GRPO gives every response equal weight.
+    const tokenCount = batch.reduce((sum, trajectory) => sum + trajectory.rows.length, 0);
+    const stepSize = algo === 'reinforce' ? learningRate / 6 : learningRate;
     const gradients = Object.fromEntries(Object.entries(currentPolicy).map(([id, logits]) => [id, logits.map(() => 0)]));
     const clipped = algo === 'ppo' || algo === 'grpo';
     for (const trajectory of batch) {
+      const normalizer = algo === 'grpo' ? batch.length * trajectory.rows.length
+        : algo === 'reinforce' ? batch.length : tokenCount;
       for (const row of trajectory.rows) {
         const id = key(row.prefix);
         if (!gradients[id]) continue; // A forced action has constant log probability 0.
@@ -169,14 +222,14 @@ const LabModel = (() => {
         const weight = signal(trajectory, row, algo);
         const ratio = clipped ? choices[chosen].probability / row.oldP : 1;
         if (clipped && ((weight > 0 && ratio > 1 + epsilon) || (weight < 0 && ratio < 1 - epsilon))) continue;
-        const scale = ratio * weight / (batch.length * trajectory.rows.length);
+        const scale = ratio * weight / normalizer;
         choices.forEach((choice, i) => {
           gradients[id][i] += scale * ((i === chosen ? 1 : 0) - choice.probability);
         });
       }
     }
     return Object.fromEntries(Object.entries(currentPolicy).map(([id, logits]) =>
-      [id, logits.map((logit, i) => logit + learningRate * gradients[id][i])]
+      [id, logits.map((logit, i) => logit + stepSize * gradients[id][i])]
     ));
   }
   return Object.freeze({
@@ -208,9 +261,10 @@ let policyPath = [oldPolicy];
 let detailsOpen = false;
 
 function timeline() {
-  const n = batch[0].rows.length;
+  const n = batch[selectedTrajectory].rows.length;
+  const credit = Math.max(...batch.map(tr => tr.rows.length));
   const passes = algorithm === 'ppo' ? 2 * n : algorithm === 'ac' ? n : 1;
-  const credit = n, assembly = credit + passes, update = assembly + 1;
+  const assembly = credit + passes, update = assembly + 1;
   return { n, credit, assembly, update, end: update + (isClipped() ? 3 : 1) };
 }
 function stageOf(f, t) { return f < t.credit ? 0 : f < t.assembly ? 1 : f < t.update ? 2 : 3; }
@@ -243,11 +297,16 @@ function go(f) {
 }
 function selectExample(i,j) {
   stop();
+  const previous = timeline();
+  const stage = stageOf(frame, previous);
+  const step = progressStep(previous);
   selectedTrajectory = i;
-  selectedToken = j;
+  selectedToken = Math.min(j, batch[i].rows.length - 1);
   const t = timeline();
-  if (stageOf(frame,t) === 1 && (algorithm === 'ac' || algorithm === 'ppo')) {
-    go(lastPass === 'gae' ? t.credit + 2*t.n - 1 - j : t.credit + j);
+  if (stage === 1 && (algorithm === 'ac' || algorithm === 'ppo')) {
+    go(lastPass === 'gae' ? t.credit + 2*t.n - 1 - selectedToken : t.credit + selectedToken);
+  } else if (stage >= 2) {
+    go(stage === 2 ? t.assembly : t.update + step);
   } else render();
 }
 function inspectPass(pass) {
@@ -359,6 +418,22 @@ const objectives = {
   ppo: '<div class="tag">Actor 损失 · ε = 0.2</div><div class="formula">Lπ = − E[min(ρₜ Âₜ, clip(ρₜ, 0.8, 1.2) Âₜ)]</div><p>Âₜ 在本批固定。每次更新后，用当前策略重算同一前缀下所选 token 的概率。</p><div class="tag">Critic 目标</div><div class="formula">V̂ₜ = V<sub>old</sub>(sₜ) + Âₜ<br>Lᵥ = ½ E[(Vφ(sₜ) − V̂ₜ)²]</div>',
   grpo: '<div class="tag">Actor 损失 · ε = 0.2</div><div class="formula">Lπ = − E<sub>q</sub>[ (1/G) Σᵢ (1/Tᵢ) Σₜ (min(ρᵢₜ Aᵢ, clip(ρᵢₜ, 0.8, 1.2) Aᵢ) − β D<sub>KL</sub>) ]</div><p>每个回答内先对 token 取平均，再对同题的回答取平均。KL 相对于参考策略，本例 β = 0。</p>'
 };
+function ratioNote(row, step, ratio, choices) {
+  if (choices.length === 1) return '到达本例的长度上限，此步以概率 1 生成 EOS。';
+  if (step === 0) return '更新前，选中 token 的新旧概率相等，因此两者的比值 ρ = 1。';
+  if (algorithm === 'grpo' && Math.abs(ratio - 1) < 1e-12) {
+    if (batch.every(tr => tr.groupAdvantage === 0)) return '本批回答得分相同，组内优势全为 0，因此更新前后概率相同。';
+    const visits = batch.filter(tr =>
+      tr.rows[row.prefix.length]?.prefix.every((token, i) => token === row.prefix[i])
+    );
+    const netWeight = visits.reduce((sum, tr) => sum + tr.groupAdvantage / tr.rows.length, 0);
+    if (visits.length > 1 && visits.every(tr => tr.tokens[row.prefix.length] === row.token) &&
+        visits.some(tr => tr.groupAdvantage > 0) && Math.abs(netWeight) < 1e-12) {
+      return '本批到达这个前缀的回答都选了 '+row.token+'，它们正负相反的组内优势对梯度的贡献相消，因此 ρ 仍为 1。';
+    }
+  }
+  return '分母是采样时的概率，分子是用整批样本更新后，同一前缀下该 token 的概率。';
+}
 function ratioDetail(traj,row,step) {
   const current = policyAt(step);
   const oldP = row.oldP, newP = LabModel.probability(current,row.prefix,row.token), ratio = newP/oldP;
@@ -366,7 +441,7 @@ function ratioDetail(traj,row,step) {
   const first = ratio*a, second=clipped*a, min=Math.min(first,second);
   const probs = LabModel.distribution(current,row.prefix);
   const distRows = probs.map(item=>'<tr'+(item.token===row.token?' class="row-current"':'')+'><td>'+item.token+(item.token===row.token?' ✓':'')+'</td><td>'+LabModel.probability(oldPolicy,row.prefix,item.token).toFixed(4)+'</td><td>'+item.probability.toFixed(4)+'</td></tr>');
-  return '<div class="work" id="ratioDetail" data-old-p="'+oldP+'" data-new-p="'+newP+'" data-ratio="'+ratio+'"><h3>'+trajectoryName(selectedTrajectory)+' · t='+(selectedToken+1)+' · 选中 '+row.token+'</h3><p class="state">同一前缀 <b>'+prefixName(row.prefix)+'</b></p><table class="policy-data"><thead><tr><th>候选 token</th><th>π_old</th><th>π_θ</th></tr></thead><tbody>'+distRows.join('')+'</tbody></table><p class="calc">ρ = π<sub>θ</sub> / π<sub>old</sub> ≈ '+newP.toFixed(4)+' / '+oldP.toFixed(4)+' ≈ <b>'+ratio.toFixed(4)+'</b></p><p class="sub">'+(step===0?'更新前两份策略相同，所有样本的 ρ = 1。':probs.length===1?'该前缀只有一个候选 token，两份策略都以概率 1 选择它。':'分母保持采样时的值，分子来自本次更新后的策略。')+'</p></div>'+
+  return '<div class="work" id="ratioDetail" data-old-p="'+oldP+'" data-new-p="'+newP+'" data-ratio="'+ratio+'"><h3>'+trajectoryName(selectedTrajectory)+' · t='+(selectedToken+1)+' · 选中 '+row.token+'</h3><p class="state">同一前缀 <b>'+prefixName(row.prefix)+'</b></p><table class="policy-data"><thead><tr><th>候选 token</th><th>旧概率 π_old</th><th>当前概率 π_θ</th></tr></thead><tbody>'+distRows.join('')+'</tbody></table><p class="calc">ρ = π<sub>θ</sub> / π<sub>old</sub> ≈ '+newP.toFixed(4)+' / '+oldP.toFixed(4)+' ≈ <b>'+ratio.toFixed(4)+'</b></p><p class="sub">'+ratioNote(row,step,ratio,probs)+'</p></div>'+
   '<div class="work"><h3>将这个样本代入裁剪目标</h3><p>优势 '+(algorithm==='ppo'?'Âₜ':'Aᵢ')+' = '+signed(Number(a.toFixed(7)))+'，clip(ρ) ≈ '+clipped.toFixed(4)+'。</p><p class="calc">min(ρ A, clip(ρ) A) ≈ min('+first.toFixed(4)+', '+second.toFixed(4)+') = '+colored(Number(min.toFixed(4)))+'</p></div>';
 }
 function renderUpdate(t,stage,step) {
@@ -391,7 +466,7 @@ function render() {
   byId('tabs').innerHTML=Object.entries(algorithms).map(([k,v])=>'<button data-algo="'+k+'" class="'+(k===algorithm?'active':'')+'" aria-pressed="'+(k===algorithm)+'">'+v+'</button>').join('');
   const titles=['01 轨迹生成','02 价值 / 优势','03 Batch 组装','04 参数更新'];
   byId('steps').innerHTML=titles.map((v,i)=>'<button data-stage="'+i+'" class="step '+(i===stage?'on':'')+'"'+(i===stage?' aria-current="step"':'')+'>'+v+'</button>').join('');
-  const status=['生成 token '+(frame+1)+'/'+t.n, (algorithm==='ppo'||algorithm==='ac')?(lastPass==='td'?'计算 δ':'倒推 Â')+' · t='+(selectedToken+1):'计算训练信号','组装训练样本',step===0?'更新前':'已更新 '+step+' 次'];
+  const status=['生成 token '+(frame+1)+'/'+t.credit, (algorithm==='ppo'||algorithm==='ac')?(lastPass==='td'?'计算 δ':'倒推 Â')+' · t='+(selectedToken+1):'计算训练信号','组装训练样本',step===0?'更新前':'已更新 '+step+' 次'];
   byId('status').textContent='第 '+round+' 批 · '+status[stage];
   byId('policy').textContent='π_old · 本批冻结';
   byId('lanes').innerHTML=batch.map((tr,i)=>'<div class="lane"><span class="tag">'+trajectoryName(i)+'</span>'+tr.tokens.map((token,j)=>'<span class="token '+(stage===0?(j>frame?'ghost':j===frame?'new':''):(i===selectedTrajectory && j===selectedToken?'highlight':''))+'">'+token+'</span>').join('<span class="arrow">›</span>')+'<span class="reward '+(tr.reward?'pos':'neg')+(stage===0?' ghost':'')+'">R='+tr.reward+'</span></div>').join('');
