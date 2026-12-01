@@ -1,0 +1,419 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>LLM RL · Rollout Lab</title><style>
+*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#e5edf8;font:15px/1.5 system-ui,sans-serif}main{max-width:1240px;margin:auto;padding:28px}h1{font-size:30px;margin:0}small,.muted{color:#91a3bb}button,input{font:inherit}button{cursor:pointer;background:#19273b;color:#c7d6e8;border:1px solid #35465d;border-radius:9px;padding:9px 15px}button.active{background:#173b4a;color:#75efd8;border-color:#42c9b4}button:hover{border-color:#75efd8}nav,.controls{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0;align-items:center}.panel{background:#111d2d;border:1px solid #27384d;border-radius:14px;padding:20px;margin:12px 0}.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.step{padding:12px;border-radius:8px;background:#19263a;color:#8294ab}.step.on{background:#163e45;color:#77ebd5}.layout{display:grid;grid-template-columns:1.5fr 1fr;gap:14px}.tag{display:inline-block;padding:4px 9px;background:#26344a;border-radius:6px;color:#b9cce3;font-size:12px}.lane{display:flex;align-items:center;gap:6px;margin:12px 0;flex-wrap:wrap}.token{display:inline-flex;align-items:center;justify-content:center;min-width:55px;padding:12px 8px;border:1px solid #3a5875;background:#1a314a;border-radius:8px;font-family:monospace;transition:opacity .25s,transform .25s}.ghost{opacity:.10}.new{animation:pop .35s}@keyframes pop{from{transform:scale(.75);opacity:.2}to{transform:scale(1);opacity:1}}.pos{color:#64e5b1}.neg{color:#ff9a9a}.zero{color:#aab8cb}.formula{font-family:Cambria,Georgia,serif;font-size:19px;overflow-wrap:anywhere;padding:10px 0;color:#dce9ff}.sub{font-size:12px;color:#98abc3}.reward{min-width:55px;text-align:center}.arrow{color:#7088a6}.title{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:16px}h2{font-size:17px;margin:0}table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:8px;text-align:left;border-bottom:1px solid #28394c}th{color:#8fa7c5}tr.hot{background:#163b40} .scroll{overflow:auto}.bar{height:8px;background:#24364e;border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:#57d5bf;transition:width .3s}.node{padding:12px;border:1px solid #3b526b;border-radius:8px;text-align:center;background:#192b40}.chain{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}.chain .node{flex:1;min-width:100px}.highlight{border-color:#65e3cb;background:#143d41}.dim{opacity:.3}.status{color:#74e4ce;font-size:13px}.metric{font-size:26px;font-weight:bold}.foot{font-size:12px;color:#91a3bb;margin-top:14px}.legend{display:flex;gap:15px;flex-wrap:wrap}.controls input{accent-color:#55d7be;width:100px} @media(max-width:780px){main{padding:14px}.layout{grid-template-columns:1fr}.steps{font-size:12px}.token{min-width:42px;padding:9px 5px}.panel{padding:13px}}
+
+[hidden]{display:none!important}
+.layout{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}.layout>section{min-width:0}
+.prompt,.work,.node.left{text-align:left}.step{cursor:pointer;text-align:left}.step:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #75efd8;outline-offset:2px}
+.inspector,.pass-tabs{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0 15px}
+.inspector label{font-size:14px;color:#bed0e2}select{color:#edf4ff;background:#15273a;border:1px solid #425971;border-radius:7px;padding:6px 7px;font:inherit}
+.work{background:#182a3f;border:1px solid #344b63;border-radius:9px;margin:10px 0;padding:12px 15px}.work.current{border-color:#4d9d97}
+.work h3,.small-title{font-size:16px;margin:0 0 7px}.work p,.work .sub{margin:.3em 0}.work .calc{font-variant-numeric:tabular-nums;color:#f0f5ff;font-size:19px;line-height:1.6;overflow-wrap:anywhere}
+.state{color:#bfcee3;overflow-wrap:anywhere;font-size:15px}.state b{color:#fff}
+#batch{max-height:380px}#batch thead th{position:sticky;top:0;background:#142234;z-index:1}.step.on{border-color:#488e88}
+.policy-data,.short-table{font-variant-numeric:tabular-nums}.foot,.sub{font-size:13px}.pass-tabs button{padding:5px 10px}.loop .node{margin:5px 0}
+summary{cursor:pointer;color:#a9d9e3;margin:10px 0}.calc .pos,.calc .neg{font-weight:650}.num{white-space:nowrap}.row-current{background:#173840}.pass-hint{color:#b8c5d7;font-size:14px}.result-token{color:#8defcf}.tail{margin:10px 0 0}.sample-btn{color:#d1ecfe;background:none;border:0;padding:2px 0;text-align:left;text-decoration:underline;text-underline-offset:3px}.batch-table{white-space:nowrap}.tag{font-size:13px}.trail{overflow-wrap:anywhere}.policy-data th,.policy-data td{font-size:14px}.panel .formula{padding:7px 0}.stats{display:flex;gap:8px;flex-wrap:wrap}.stats span{padding:3px 7px;background:#21344a;border-radius:4px}.inspector select{max-width:100%}
+@media(max-width:800px){.layout{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.step{font-size:14px}.title{flex-wrap:wrap}.controls{gap:6px}.controls button{padding:7px 10px}.token{min-width:0;padding:7px}.lane{gap:4px}.stats{gap:5px}}
+
+</style></head><body><main>
+<small>INTERACTIVE LAB / RL POST-TRAINING</small><h1>大模型强化学习 · 轨迹到梯度</h1>
+<div class="muted">同一批回答，四种训练方式</div>
+<nav id="tabs" aria-label="训练算法"></nav>
+<div class="controls"><button id="play">▶ 播放</button><button id="next">下一步 →</button><button id="reset">↺ 重置</button><button id="resample">重新采样</button><label class="muted">速度 <input id="speed" type="range" min="1" max="4" value="2"></label><span class="status" id="status" aria-live="polite"></span></div>
+<div class="steps" id="steps" aria-label="跳到训练阶段"></div>
+<div class="layout"><section>
+<div class="panel"><div class="title"><h2>01 / 自回归 Rollout</h2><span class="tag" id="policy"></span></div><div class="node prompt">Prompt：计算 17 + 8 = ?</div><div id="lanes"></div><p class="legend sub">每个回答都从同一道题开始。每一步在已有前缀下采样下一个 token。</p></div>
+<div class="panel" id="creditPanel"><div class="title"><h2>02 / 信用分配</h2><span class="tag" id="creditTag"></span></div>
+<div id="inspector" class="inspector" hidden><label>查看轨迹 <select id="inspectTrajectory"></select></label><label>查看动作 <select id="inspectToken"></select></label></div>
+<div id="credit"></div></div>
+<div class="panel"><div class="title"><h2>03 / 训练批次组装</h2><span class="tag" id="batchTag"></span></div><div id="batch" class="scroll"></div></div></section><section>
+<div class="panel"><div class="title"><h2>04 / 优化目标</h2><span class="tag" id="algoTag"></span></div><div id="formula"></div></div>
+<div class="panel" id="updatePanel"><div class="title"><h2>05 / 参数更新</h2><span class="tag" id="updateTag"></span></div><div id="update"></div></div>
+<div class="panel"><h2>训练循环</h2><div id="loop" class="loop"></div></div></section></div>
+<div class="foot">教学示例用词组表示 token，γ = 1，λ = 0.9，只有 EOS 获得回答奖励。初始四条回答用于对照。重新采样时按前缀概率生成回答。Actor 使用表格策略演示更新，Critic 使用给定的前缀估值。GRPO 使用总体标准差，β = 0。</div>
+</main>
+
+<script>
+const LabModel = (() => {
+  const gamma = 1;
+  const lambda = 0.9;
+  const epsilon = 0.2;
+  const learningRate = 5.5;
+  const groupSize = 4;
+  const examples = [
+    { tokens: ['先', '17+3', '=20', '+5', '=25', 'EOS'], reward: 1, values: [.50, .55, .72, .80, .90, .96] },
+    { tokens: ['先', '17+3', '=20', '+4', '=24', 'EOS'], reward: 0, values: [.50, .55, .72, .80, .20, .12] },
+    { tokens: ['直接', '17+8', '=25', '正确', '25', 'EOS'], reward: 1, values: [.50, .62, .55, .90, .95, .96] },
+    { tokens: ['直接', '17+8', '=26', '检查', '26', 'EOS'], reward: 0, values: [.50, .62, .55, .15, .10, .12] }
+  ];
+  const key = prefix => JSON.stringify(prefix);
+  const tree = new Map();
+  const leafReward = new Map();
+  for (const example of examples) {
+    let prefix = [];
+    for (const [t, token] of example.tokens.entries()) {
+      const id = key(prefix);
+      const node = tree.get(id) || { actions: [], value: example.values[t] };
+      if (node.value !== example.values[t]) throw Error('同一前缀的价值必须相同');
+      if (!node.actions.includes(token)) node.actions.push(token);
+      tree.set(id, node);
+      prefix = [...prefix, token];
+    }
+    leafReward.set(key(prefix), example.reward);
+  }
+  // The policy stores a logit for each possible next token at a branching prefix.
+  const initialProbabilities = {
+    [key([])]: [.60, .40],
+    [key(['先', '17+3', '=20'])]: [.55, .45],
+    [key(['直接', '17+8'])]: [.45, .55]
+  };
+  function initialPolicy() {
+    return Object.fromEntries(Object.entries(initialProbabilities).map(([id, probs]) => [id, probs.map(Math.log)]));
+  }
+  function distribution(policy, prefix) {
+    const id = key(prefix);
+    const node = tree.get(id);
+    if (!node) return [];
+    if (node.actions.length === 1) return [{ token: node.actions[0], probability: 1 }];
+    const logits = policy[id];
+    const largest = Math.max(...logits);
+    const weights = logits.map(logit => Math.exp(logit - largest));
+    const total = weights.reduce((sum, weight) => sum + weight, 0);
+    return node.actions.map((token, i) => ({ token, probability: weights[i] / total }));
+  }
+  function probability(policy, prefix, token) {
+    return distribution(policy, prefix).find(action => action.token === token)?.probability || 0;
+  }
+  function makeBatch(oldPolicy, completions) {
+    const rewards = completions.map(tokens => leafReward.get(key(tokens)));
+    const mean = rewards.reduce((sum, value) => sum + value, 0) / rewards.length;
+    const sd = Math.sqrt(rewards.reduce((sum, value) => sum + (value - mean) ** 2, 0) / rewards.length);
+    return Object.freeze(completions.map((completion, i) => {
+      const tokens = Object.freeze([...completion]);
+      const reward = rewards[i];
+      const groupAdvantage = sd > 0 ? (reward - mean) / (sd + 1e-8) : 0;
+      const rows = new Array(tokens.length);
+      let nextAdvantage = 0;
+      let nextReturn = 0;
+      for (let t = tokens.length - 1; t >= 0; t--) {
+        const token = tokens[t];
+        const prefix = Object.freeze(tokens.slice(0, t));
+        const nextPrefix = Object.freeze(tokens.slice(0, t + 1));
+        const value = tree.get(key(prefix)).value;
+        const nextValue = token === 'EOS' ? 0 : tree.get(key(nextPrefix)).value;
+        const stepReward = token === 'EOS' ? reward : 0;
+        const delta = stepReward + gamma * nextValue - value;
+        const advantage = delta + gamma * lambda * nextAdvantage;
+        const mcReturn = stepReward + gamma * nextReturn;
+        rows[t] = Object.freeze({
+          prefix, token, nextPrefix, value, nextValue, reward: stepReward, delta,
+          advantage, mcReturn, oldP: probability(oldPolicy, prefix, token)
+        });
+        nextAdvantage = advantage;
+        nextReturn = mcReturn;
+      }
+      return Object.freeze({ tokens, reward, rows: Object.freeze(rows), groupAdvantage });
+    }));
+  }
+  function initialBatch(oldPolicy) {
+    // A deliberately balanced first batch: one path per possible response.
+    return makeBatch(oldPolicy, examples.map(example => example.tokens));
+  }
+  function sampleBatch(oldPolicy, rng = Math.random) {
+    const completions = Array.from({ length: groupSize }, () => {
+      const prefix = [];
+      while (!leafReward.has(key(prefix))) {
+        const choices = distribution(oldPolicy, prefix);
+        let token = choices[0].token;
+        if (choices.length > 1) {
+          let draw = rng();
+          token = choices[choices.length - 1].token;
+          for (const choice of choices) {
+            draw -= choice.probability;
+            if (draw < 0) { token = choice.token; break; }
+          }
+        }
+        prefix.push(token);
+      }
+      return prefix;
+    });
+    return makeBatch(oldPolicy, completions);
+  }
+  function signal(trajectory, row, algo) {
+    switch (algo) {
+      case 'reinforce': return row.mcReturn;
+      case 'ac': return row.delta;
+      case 'ppo': return row.advantage;
+      case 'grpo': return trajectory.groupAdvantage;
+      default: throw Error('未知算法 ' + algo);
+    }
+  }
+  function updatedPolicy(oldPolicy, currentPolicy, batch, algo) {
+    // row.oldP is the snapshot of oldPolicy made when collecting this batch.
+    // A full-batch gradient ascent step using the mean of per-response token means.
+    const gradients = Object.fromEntries(Object.entries(currentPolicy).map(([id, logits]) => [id, logits.map(() => 0)]));
+    const clipped = algo === 'ppo' || algo === 'grpo';
+    for (const trajectory of batch) {
+      for (const row of trajectory.rows) {
+        const id = key(row.prefix);
+        if (!gradients[id]) continue; // A forced action has constant log probability 0.
+        const choices = distribution(currentPolicy, row.prefix);
+        const chosen = choices.findIndex(choice => choice.token === row.token);
+        const weight = signal(trajectory, row, algo);
+        const ratio = clipped ? choices[chosen].probability / row.oldP : 1;
+        if (clipped && ((weight > 0 && ratio > 1 + epsilon) || (weight < 0 && ratio < 1 - epsilon))) continue;
+        const scale = ratio * weight / (batch.length * trajectory.rows.length);
+        choices.forEach((choice, i) => {
+          gradients[id][i] += scale * ((i === chosen ? 1 : 0) - choice.probability);
+        });
+      }
+    }
+    return Object.fromEntries(Object.entries(currentPolicy).map(([id, logits]) =>
+      [id, logits.map((logit, i) => logit + learningRate * gradients[id][i])]
+    ));
+  }
+  return Object.freeze({
+    initialPolicy, initialBatch, sampleBatch, probability, distribution, updatedPolicy,
+    gamma, lambda, epsilon, learningRate, groupSize
+  });
+})();
+
+const algorithms = {reinforce:'REINFORCE', ac:'Actor-Critic', ppo:'PPO', grpo:'GRPO'};
+const byId = id => document.getElementById(id);
+const plain = (value, places = 7) => String(Number(value.toFixed(places)));
+const signed = value => (value > 0 ? '+' : '') + plain(value);
+const operand = value => value < 0 ? '(' + plain(value) + ')' : plain(value);
+const colored = value => '<span class="' + (value > 0 ? 'pos' : value < 0 ? 'neg' : 'zero') + '">' + signed(value) + '</span>';
+const prefixName = prefix => prefix.length ? '题目 › ' + prefix.join(' › ') : '题目';
+const trajectoryName = i => 'τ' + (i + 1);
+const isClipped = () => algorithm === 'ppo' || algorithm === 'grpo';
+
+let algorithm = 'ppo';
+let oldPolicy = LabModel.initialPolicy();
+let batch = LabModel.initialBatch(oldPolicy);
+let round = 1;
+let frame = 0;
+let selectedTrajectory = 0;
+let selectedToken = 0;
+let lastPass = 'td';
+let timer = null;
+let policyPath = [oldPolicy];
+let detailsOpen = false;
+
+function timeline() {
+  const n = batch[0].rows.length;
+  const passes = algorithm === 'ppo' ? 2 * n : algorithm === 'ac' ? n : 1;
+  const credit = n, assembly = credit + passes, update = assembly + 1;
+  return { n, credit, assembly, update, end: update + (isClipped() ? 3 : 1) };
+}
+function stageOf(f, t) { return f < t.credit ? 0 : f < t.assembly ? 1 : f < t.update ? 2 : 3; }
+function progressStep(t) { return Math.max(0, frame - t.update); }
+function policyAt(step) {
+  while (policyPath.length <= step) {
+    policyPath.push(LabModel.updatedPolicy(oldPolicy, policyPath[policyPath.length - 1], batch, algorithm));
+  }
+  return policyPath[step];
+}
+function weight(trajectory,row) {
+  switch (algorithm) {
+    case 'reinforce': return row.mcReturn;
+    case 'ac': return row.delta;
+    case 'ppo': return row.advantage;
+    case 'grpo': return trajectory.groupAdvantage;
+  }
+}
+function stop() { clearInterval(timer); timer = null; }
+function go(f) {
+  const t = timeline();
+  frame = Math.max(0,Math.min(f,t.end));
+  if (stageOf(frame,t) === 1 && (algorithm === 'ac' || algorithm === 'ppo')) {
+    const i = frame - t.credit;
+    lastPass = i < t.n ? 'td' : 'gae';
+    selectedToken = i < t.n ? i : t.n - 1 - (i - t.n);
+  }
+  if (frame === t.end) stop();
+  render();
+}
+function selectExample(i,j) {
+  stop();
+  selectedTrajectory = i;
+  selectedToken = j;
+  const t = timeline();
+  if (stageOf(frame,t) === 1 && (algorithm === 'ac' || algorithm === 'ppo')) {
+    go(lastPass === 'gae' ? t.credit + 2*t.n - 1 - j : t.credit + j);
+  } else render();
+}
+function inspectPass(pass) {
+  stop();
+  lastPass = pass;
+  selectExample(selectedTrajectory,pass === 'gae' ? batch[selectedTrajectory].rows.length-1 : 0);
+}
+function switchAlgorithm(algo) {
+  if (algo === algorithm) return;
+  const old = timeline(), stage = stageOf(frame,old), step = progressStep(old);
+  stop(); algorithm = algo; policyPath = [oldPolicy]; detailsOpen = false;
+  if (algo !== 'ppo') lastPass = 'td';
+  const t = timeline();
+  const dest = [frame, t.credit + ((algo === 'ac' || algo === 'ppo') ? selectedToken : 0), t.assembly, t.update + step][stage];
+  go(dest);
+}
+function restart() {
+  stop(); selectedTrajectory = 0; selectedToken = 0; lastPass = 'td'; detailsOpen = false;
+  go(0);
+}
+function advance() { go(frame + 1); }
+function play() {
+  if (timer) { stop(); render(); return; }
+  if (frame === timeline().end) go(0);
+  timer = setInterval(advance, 1100 / Number(byId('speed').value));
+  render();
+}
+
+function tdBox(row, j, active) {
+  return '<div class="work' + (active ? ' current' : '') + '" data-td-step="' + (j+1) + '">' +
+    '<h3>① 用前后两个状态的估值算 δ<sub>'+(j+1)+'</sub></h3>' +
+    '<p class="state">当前前缀 <b>'+prefixName(row.prefix)+'</b>，选择 <b>'+ row.token +'</b></p>' +
+    '<p class="state">下一状态 <b>'+(row.token === 'EOS' ? '终止，V = 0' : prefixName(row.nextPrefix))+'</b></p>' +
+    '<div class="stats"><span>奖励 r = '+plain(row.reward)+'</span><span>当前 V = '+plain(row.value)+'</span><span>下一 V = '+plain(row.nextValue)+'</span></div>' +
+    '<p class="calc">δ<sub>'+(j+1)+'</sub> = '+plain(row.reward)+' + 1 × '+operand(row.nextValue)+' − '+operand(row.value)+' = '+colored(row.delta)+'</p></div>';
+}
+function gaeBox(traj,j) {
+  const row = traj.rows[j], next = traj.rows[j+1]?.advantage || 0;
+  return '<div class="work current" data-gae-step="'+(j+1)+'"><h3>② 加上后续优势，算出 Â<sub>'+(j+1)+'</sub></h3>' +
+    '<p class="state">'+(j === traj.rows.length-1 ? 'EOS 后轨迹结束，令 Â<sub>'+(j+2)+'</sub> = 0。' : '上一步倒推已得到 Â<sub>'+(j+2)+'</sub> = '+signed(next)+'。')+'</p>' +
+    '<p class="calc">Â<sub>'+(j+1)+'</sub> = δ<sub>'+(j+1)+'</sub> + 0.9 × Â<sub>'+(j+2)+'</sub><br>' +
+    '= '+operand(row.delta)+' + 0.9 × '+operand(next)+' = '+colored(row.advantage)+'</p></div>';
+}
+function calculations(traj) {
+  const gae = algorithm === 'ppo';
+  const indexed = traj.rows.map((row,i) => ({row,i}));
+  if (gae) indexed.reverse();
+  const rows = indexed.map(({row,i}) => {
+    const next = traj.rows[i+1]?.advantage || 0;
+    return '<tr'+(i===selectedToken?' class="row-current"':'')+'><th scope="row">'+(i+1)+'</th><td>'+row.token+'</td><td>'+plain(row.reward)+' + 1 × '+plain(row.nextValue)+' − '+plain(row.value)+' = '+colored(row.delta)+'</td>'+
+    (gae?'<td>'+operand(row.delta)+' + 0.9 × '+operand(next)+' = '+colored(row.advantage)+'</td>':'')+'</tr>';
+  });
+  return '<details id="allCalcs"'+(detailsOpen?' open':'')+'><summary>查看本条轨迹全部 '+traj.rows.length+' 步的计算</summary><div class="scroll"><table class="batch-table"><thead><tr><th>t</th><th>动作</th><th>一步 TD 误差 δₜ</th>'+(gae?'<th>倒序 GAE 优势 Âₜ</th>':'')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table></div></details>';
+}
+function renderCredit(t, stage) {
+  byId('creditTag').textContent = {reinforce:'Monte Carlo Return',ac:'一步 TD',ppo:'Critic · GAE',grpo:'组内相对优势'}[algorithm];
+  byId('inspector').hidden = stage === 0;
+  if (stage === 0) { byId('credit').innerHTML = '<p class="muted">生成 EOS 后，由验证器给每条回答打分。</p>'; return; }
+  const traj = batch[selectedTrajectory], j = selectedToken, row = traj.rows[j];
+  byId('inspectTrajectory').value = String(selectedTrajectory);
+  byId('inspectToken').innerHTML = traj.rows.map((r,i)=>'<option value="'+i+'">t='+(i+1)+' · '+r.token+'</option>').join('');
+  byId('inspectToken').value = String(j);
+  let html = '';
+  if (algorithm === 'ppo' || algorithm === 'ac') {
+    const gae = algorithm === 'ppo';
+    if (gae) {
+      html += '<div class="pass-tabs" aria-label="计算顺序">'+
+        '<button data-pass="td" aria-pressed="'+(lastPass==='td')+'" class="'+(lastPass==='td'?'active':'')+'">从前往后算 δ</button>'+
+        '<button data-pass="gae" aria-pressed="'+(lastPass==='gae')+'" class="'+(lastPass==='gae'?'active':'')+'">从 EOS 倒推 Â</button></div>';
+    }
+    html += '<div class="pass-hint">δₜ = rₜ + γ V(sₜ₊₁) − V(sₜ)，本批使用同一份 Critic 估值，γ = 1。</div>';
+    html += tdBox(row,j,lastPass !== 'gae');
+    if (gae && lastPass === 'gae') html += gaeBox(traj,j);
+    else if (gae) html += '<p class="pass-hint">算完本轨迹的 δ 后，从 EOS 开始按 Âₜ = δₜ + 0.9 Âₜ₊₁ 倒推。</p>';
+    else html += '<p class="pass-hint">本页的 Actor-Critic 直接用这个 δ 作为所选动作的一步优势估计。</p>';
+    html += calculations(traj);
+  } else if (algorithm === 'grpo') {
+    const rewards=batch.map(tr=>tr.reward);
+    const mean = rewards.reduce((x,y)=>x+y,0)/rewards.length;
+    const sd=Math.sqrt(rewards.reduce((x,y)=>x+(y-mean)**2,0)/rewards.length);
+    html='<div class="work"><h3>同一道题的 '+rewards.length+' 个回答</h3><p>奖励 ['+rewards.join('，')+']，均值 '+plain(mean)+'，总体标准差 '+plain(sd,4)+'。</p><div class="calc">A<sub>'+(selectedTrajectory+1)+'</sub> = ('+traj.reward+' − '+plain(mean)+') / ('+plain(sd,4)+' + 10⁻⁸) ≈ '+colored(Number(traj.groupAdvantage.toFixed(4)))+'</div><p>该回答的每个 token 都使用这个组内优势。</p></div>';
+  } else {
+    html='<div class="work"><h3>'+trajectoryName(selectedTrajectory)+' · 从 t='+(j+1)+' 算回报</h3><p>后续奖励依次为 '+traj.rows.slice(j).map(r=>r.reward).join('，')+'。</p><div class="calc">G<sub>'+(j+1)+'</sub> = '+traj.rows.slice(j).map(r=>r.reward).join(' + ')+' = '+colored(row.mcReturn)+'</div></div>';
+  }
+  byId('credit').innerHTML = html;
+  const all = byId('allCalcs');
+  if(all) all.ontoggle = () => { if (all.isConnected) detailsOpen = all.open; };
+}
+function renderBatch(stage, step) {
+  const td = algorithm === 'ac', ratioView = isClipped();
+  byId('batchTag').textContent = batch.reduce((n,tr)=>n+tr.rows.length,0)+' 条 token 记录';
+  if(stage < 2) { byId('batch').innerHTML='<p class="muted">训练信号就绪后，按轨迹和时间步组装。</p>';return; }
+  const headers = ['样本','已生成的前缀','动作',...(td?['rₜ','V(sₜ)','δₜ']:ratioView?['old log p',algorithm==='ppo'?'Âₜ':'Aᵢ','ρₜ']:['Gₜ','old log p'])];
+  const current = policyAt(step);
+  const rows=batch.flatMap((tr,i)=>tr.rows.map((r,j)=>{
+    const cells = td ? [r.reward,plain(r.value),colored(r.delta)] : ratioView ? [Math.log(r.oldP).toFixed(4),colored(Number(weight(tr,r).toFixed(7))),stage===3?(LabModel.probability(current,r.prefix,r.token)/r.oldP).toFixed(4):'—'] : [r.mcReturn,Math.log(r.oldP).toFixed(4)];
+    return '<tr'+(selectedTrajectory===i&&selectedToken===j?' class="row-current"':'')+'><td><button class="sample-btn" data-example="'+i+','+j+'">'+trajectoryName(i)+' · t='+(j+1)+'</button></td><td>'+prefixName(r.prefix)+'</td><td>'+r.token+'</td>'+cells.map(c=>'<td>'+c+'</td>').join('')+'</tr>';
+  }));
+  byId('batch').innerHTML='<table class="batch-table"><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>';
+}
+const objectives = {
+  reinforce: '<div class="tag">Actor 损失</div><div class="formula">Lπ = − E[Σₜ Gₜ log πθ(aₜ | sₜ)]</div><p>本例在 EOS 给奖励，γ = 1，同一回答中每一步的回报都等于最终得分。</p>',
+  ac: '<div class="tag">Actor 损失</div><div class="formula">Lπ = − E[δₜ log πθ(aₜ | sₜ)]</div><div class="tag">Critic 目标</div><div class="formula">yₜ = rₜ + γ V(sₜ₊₁)<br>Lᵥ = ½ E[(Vφ(sₜ) − yₜ)²]</div><p class="sub">Actor 使用固定的 δₜ。Critic 回归时 yₜ 固定。</p>',
+  ppo: '<div class="tag">Actor 损失 · ε = 0.2</div><div class="formula">Lπ = − E[min(ρₜ Âₜ, clip(ρₜ, 0.8, 1.2) Âₜ)]</div><p>Âₜ 在本批固定。每次更新后，用当前策略重算同一前缀下所选 token 的概率。</p><div class="tag">Critic 目标</div><div class="formula">V̂ₜ = V<sub>old</sub>(sₜ) + Âₜ<br>Lᵥ = ½ E[(Vφ(sₜ) − V̂ₜ)²]</div>',
+  grpo: '<div class="tag">Actor 损失 · ε = 0.2</div><div class="formula">Lπ = − E<sub>q</sub>[ (1/G) Σᵢ (1/Tᵢ) Σₜ (min(ρᵢₜ Aᵢ, clip(ρᵢₜ, 0.8, 1.2) Aᵢ) − β D<sub>KL</sub>) ]</div><p>每个回答内先对 token 取平均，再对同题的回答取平均。KL 相对于参考策略，本例 β = 0。</p>'
+};
+function ratioDetail(traj,row,step) {
+  const current = policyAt(step);
+  const oldP = row.oldP, newP = LabModel.probability(current,row.prefix,row.token), ratio = newP/oldP;
+  const clipped = Math.max(0.8, Math.min(1.2,ratio)), a=weight(traj,row);
+  const first = ratio*a, second=clipped*a, min=Math.min(first,second);
+  const probs = LabModel.distribution(current,row.prefix);
+  const distRows = probs.map(item=>'<tr'+(item.token===row.token?' class="row-current"':'')+'><td>'+item.token+(item.token===row.token?' ✓':'')+'</td><td>'+LabModel.probability(oldPolicy,row.prefix,item.token).toFixed(4)+'</td><td>'+item.probability.toFixed(4)+'</td></tr>');
+  return '<div class="work" id="ratioDetail" data-old-p="'+oldP+'" data-new-p="'+newP+'" data-ratio="'+ratio+'"><h3>'+trajectoryName(selectedTrajectory)+' · t='+(selectedToken+1)+' · 选中 '+row.token+'</h3><p class="state">同一前缀 <b>'+prefixName(row.prefix)+'</b></p><table class="policy-data"><thead><tr><th>候选 token</th><th>π_old</th><th>π_θ</th></tr></thead><tbody>'+distRows.join('')+'</tbody></table><p class="calc">ρ = π<sub>θ</sub> / π<sub>old</sub> ≈ '+newP.toFixed(4)+' / '+oldP.toFixed(4)+' ≈ <b>'+ratio.toFixed(4)+'</b></p><p class="sub">'+(step===0?'更新前两份策略相同，所有样本的 ρ = 1。':probs.length===1?'该前缀只有一个候选 token，两份策略都以概率 1 选择它。':'分母保持采样时的值，分子来自本次更新后的策略。')+'</p></div>'+
+  '<div class="work"><h3>将这个样本代入裁剪目标</h3><p>优势 '+(algorithm==='ppo'?'Âₜ':'Aᵢ')+' = '+signed(Number(a.toFixed(7)))+'，clip(ρ) ≈ '+clipped.toFixed(4)+'。</p><p class="calc">min(ρ A, clip(ρ) A) ≈ min('+first.toFixed(4)+', '+second.toFixed(4)+') = '+colored(Number(min.toFixed(4)))+'</p></div>';
+}
+function renderUpdate(t,stage,step) {
+  byId('updateTag').textContent = isClipped()?'Clip · ε = 0.2':algorithm==='ac'?'一步 TD':'Monte Carlo';
+  if (stage<3) { byId('update').innerHTML='<p class="muted">进入参数更新后，可查看所选样本的更新过程。</p>'; return; }
+  const max = t.end-t.update, tr=batch[selectedTrajectory],row=tr.rows[selectedToken];
+  let html='<div class="pass-tabs" aria-label="参数更新步数">'+Array.from({length:max+1},(_,k)=>'<button data-update="'+k+'" class="'+(step===k?'active':'')+'">'+(k===0?'更新前':'更新 '+k+' 次')+'</button>').join('')+'</div>';
+  if (isClipped()) {
+    html+='<div class="inspector"><label>查看轨迹 <select id="updateTrajectory">'+batch.map((_,i)=>'<option value="'+i+'"'+(i===selectedTrajectory?' selected':'')+'>'+trajectoryName(i)+'</option>').join('')+'</select></label><label>查看动作 <select id="updateToken">'+tr.rows.map((r,j)=>'<option value="'+j+'"'+(j===selectedToken?' selected':'')+'>t='+(j+1)+' · '+r.token+'</option>').join('')+'</select></label></div>';
+    html+=ratioDetail(tr,row,step);
+  }
+  else html+='<div class="work"><h3>'+trajectoryName(selectedTrajectory)+' · t='+(selectedToken+1)+' · '+row.token+'</h3><p>Actor 信号 '+(algorithm==='ac'?'δₜ':'Gₜ')+' = '+signed(weight(tr,row))+'。</p><p>所选 token 的概率：采样时 '+row.oldP.toFixed(4)+'，当前 '+LabModel.probability(policyAt(step),row.prefix,row.token).toFixed(4)+'。</p></div>';
+  if (algorithm==='ppo'||algorithm==='ac') {
+    const target=algorithm==='ppo'?row.value+row.advantage:row.reward+LabModel.gamma*row.nextValue;
+    html+='<div class="node left">本样本的 Critic 回归目标　'+(algorithm==='ppo'?'V_old + Â = '+plain(row.value)+' + '+operand(row.advantage):'r + γV′ = '+row.reward+' + 1 × '+plain(row.nextValue))+' = '+plain(target)+'</div>';
+  }
+  byId('update').innerHTML=html;
+}
+function render() {
+  const t=timeline(),stage=stageOf(frame,t),step=progressStep(t);
+  byId('tabs').innerHTML=Object.entries(algorithms).map(([k,v])=>'<button data-algo="'+k+'" class="'+(k===algorithm?'active':'')+'" aria-pressed="'+(k===algorithm)+'">'+v+'</button>').join('');
+  const titles=['01 轨迹生成','02 价值 / 优势','03 Batch 组装','04 参数更新'];
+  byId('steps').innerHTML=titles.map((v,i)=>'<button data-stage="'+i+'" class="step '+(i===stage?'on':'')+'"'+(i===stage?' aria-current="step"':'')+'>'+v+'</button>').join('');
+  const status=['生成 token '+(frame+1)+'/'+t.n, (algorithm==='ppo'||algorithm==='ac')?(lastPass==='td'?'计算 δ':'倒推 Â')+' · t='+(selectedToken+1):'计算训练信号','组装训练样本',step===0?'更新前':'已更新 '+step+' 次'];
+  byId('status').textContent='第 '+round+' 批 · '+status[stage];
+  byId('policy').textContent='π_old · 本批冻结';
+  byId('lanes').innerHTML=batch.map((tr,i)=>'<div class="lane"><span class="tag">'+trajectoryName(i)+'</span>'+tr.tokens.map((token,j)=>'<span class="token '+(stage===0?(j>frame?'ghost':j===frame?'new':''):(i===selectedTrajectory && j===selectedToken?'highlight':''))+'">'+token+'</span>').join('<span class="arrow">›</span>')+'<span class="reward '+(tr.reward?'pos':'neg')+(stage===0?' ghost':'')+'">R='+tr.reward+'</span></div>').join('');
+  byId('algoTag').textContent=algorithms[algorithm];
+  const ratioDefinition = isClipped() ? '<div class="formula">ρₜ = π<sub>θ</sub>(aₜ | sₜ) / π<sub>old</sub>(aₜ | sₜ)</div><div class="sub">sₜ 是选词前的完整前缀，aₜ 是轨迹中实际生成的 token。</div>' : '';
+  byId('formula').innerHTML=objectives[algorithm]+ratioDefinition;
+  renderCredit(t,stage);renderBatch(stage,step);renderUpdate(t,stage,step);
+  byId('loop').innerHTML=['冻结采样策略','按前缀生成回答，记录动作和旧概率','计算奖励与'+({reinforce:'回报',ac:'一步 TD 误差',ppo:'GAE 优势',grpo:'组内优势'}[algorithm]),'组装 token 训练批次','更新 Actor','用当前策略重新采样'].map((s,i)=>'<div class="node '+([0,0,1,2,3,3][i]===stage?'highlight':'')+'">'+s+'</div>').join('');
+  byId('play').textContent=timer?'⏸ 暂停':'▶ 播放';
+  byId('next').disabled=frame===t.end;
+}
+byId('inspectTrajectory').innerHTML=batch.map((_,i)=>'<option value="'+i+'">'+trajectoryName(i)+'</option>').join('');
+byId('inspectTrajectory').onchange=e=>selectExample(Number(e.target.value),selectedToken);
+byId('inspectToken').onchange=e=>selectExample(selectedTrajectory,Number(e.target.value));
+byId('tabs').onclick=e=>{const b=e.target.closest('[data-algo]');if(b)switchAlgorithm(b.dataset.algo);};
+byId('steps').onclick=e=>{
+  const b=e.target.closest('[data-stage]');if(!b)return;
+  stop();const t=timeline();
+  go([0,t.credit,t.assembly,t.update][Number(b.dataset.stage)]);
+};
+byId('credit').onclick=e=>{const b=e.target.closest('[data-pass]');if(b)inspectPass(b.dataset.pass);};
+byId('batch').onclick=e=>{const b=e.target.closest('[data-example]');if(b)selectExample(...b.dataset.example.split(',').map(Number));};
+byId('update').onclick=e=>{const b=e.target.closest('[data-update]');if(b){stop();go(timeline().update+Number(b.dataset.update));}};
+byId('update').onchange=e=>{
+  if (e.target.id==='updateTrajectory') selectExample(Number(e.target.value),selectedToken);
+  if (e.target.id==='updateToken') selectExample(selectedTrajectory,Number(e.target.value));
+};
+byId('next').onclick=()=>{stop();advance();};
+byId('play').onclick=play;
+byId('speed').oninput=()=>{if(timer){stop();play();}};
+byId('reset').onclick=restart;
+byId('resample').onclick=()=>{
+  const current=policyAt(progressStep(timeline()));
+  oldPolicy=current;batch=LabModel.sampleBatch(oldPolicy);round++;policyPath=[oldPolicy];restart();
+};
+render();
+
+
+</script></body></html>
